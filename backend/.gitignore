@@ -19,3 +19,9 @@ cleanup_test_users_backup.json
 
 # Skrip debug sementara (artefak lokal, bukan source aplikasi)
 _tmp_*.py
+
+# Skrip uji AI lokal (sebelumnya memuat credential hardcoded — jangan dilacak)
+scripts/test_ai_credentials.py
+scripts/test_ai_credential_registry.py
+scripts/test_ai_t6_t13.py
+scripts/test_credential_registry_e2e.py
