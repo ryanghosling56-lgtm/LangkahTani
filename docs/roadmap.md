@@ -9,8 +9,14 @@ tanam, tugas harian, pengetahuan, diagnosis foto, chat AI dengan failover,
 panen/pertumbuhan, admin CMS, feedback/rating, dan lapisan keamanan
 (rate limit, RLS, CSP report-only, audit dependency backend bersih).
 
-Repo Git baru diinisiasi (branch `main`, 2 commit). Remote dan push belum
+Repo Git baru diinisiasi (branch `main`, 3 commit). Remote dan push belum
 dilakukan.
+
+**Baseline pra-remediasi:** tag `baseline/pre-security-remediation` (commit
+`8c27745`) berisi fitur Review & Rating yang sudah berjalan beserta perbaikan
+masalah harian. Belum ada satu pun perubahan untuk 8 temuan security audit —
+perubahan setelah baseline hanya dokumentasi dan berhenti melacak 4 skrip AI
+test lokal.
 
 ## Selesai (berdasarkan kode & migrasi)
 
