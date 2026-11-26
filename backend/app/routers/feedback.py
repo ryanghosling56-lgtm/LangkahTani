@@ -32,7 +32,6 @@ from ..schemas.feedback import (
     FeedbackStateOut,
     FeedbackSubmitResponse,
     FeedbackSummaryOut,
-    FeedbackRowOut,
     FeedbackStatusUpdate,
 )
 from ..services import feedback as feedback_service
@@ -256,7 +255,6 @@ async def admin_feedback_list(
     - Data ditampilkan melalui tabel di antarmuka admin
     """
     supabase = get_supabase()
-    from datetime import datetime, timezone, timedelta
     
     # Build query dasar
     query = supabase.table("app_feedback").select("*", count="exact")
@@ -401,7 +399,7 @@ async def admin_update_feedback_status(
         update_data["published_at"] = datetime.now(timezone.utc).isoformat()
     
     # Lakukan update
-    result = (
+    (
         supabase.table("app_feedback")
         .update(update_data)
         .eq("id", feedback_id)

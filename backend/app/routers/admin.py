@@ -1185,7 +1185,7 @@ async def admin_update_feedback_status(
       update_data['published_at'] = datetime.now(timezone.utc).isoformat()
 
     # Lakukan update
-    result = (
+    (
       supabase.from_('app_feedback')
       .update(update_data)
       .eq('id', feedback_id)
