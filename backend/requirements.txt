@@ -1,0 +1,32 @@
+# [T25 upgrade] 0.115.0 -> 0.143.0: mengangkat starlette dari 0.38.6 ke
+# 1.7.0 (menutup 14 advisories PYSEC-2026-161/1941/1943/2280/2281/248/249).
+# Rilis cepat (tanpa breaking changes besar); regresi 19 suite dijalankan
+# setelah upgrade. Starlette dipin EKSPLISIT agar keamanannya tak lagi
+# bergantung pada rentang transitif fastapi.
+fastapi==0.143.0
+starlette==1.7.0
+# PIN SENGaja 0.30.0 — JANGAN di-upgrade sebelum fix reload Windows:
+# BaseReload.restart() masih join() tanpa timeout + CTRL_C_EVENT yang tak
+# sampai ke child spawn (uvicorn #2943, ditutup "not planned") -> --reload
+# macet setelah reload pertama. Dev memakai launcher scripts/uvicorn_dev.py
+# (patch restart/shutdown: SIGINT + join(timeout) + kill paksa — lihat
+# package.json). Cek apakah versi baru sudah aman:
+#   python scripts/check_uvicorn_reload_fix.py  (exit 0 = boleh upgrade)
+uvicorn[standard]==0.30.0
+pydantic==2.9.0
+pydantic-settings==2.5.0
+# [T25 §8] 1.0.1 -> 1.2.2: patch keamanan PYSEC-2026-2270 (set_key()
+# mengikuti symlink saat rewrite .env -> overwrite file sembarangan).
+# App hanya memakai load-dotenv (baca), tanpa set_key — naik patch/minor kecil.
+python-dotenv==1.2.2
+httpx==0.27.0
+supabase==2.9.0
+google-generativeai==0.8.0
+# [T21 §25] Dipakai LANGSUNG oleh kode (bisa saja terpasang transitif):
+#   PyJWT          -> services/auth_verify.py (verifikasi JWT/JWKS)
+#   email-validator -> routers/auth.py (pydantic EmailStr)
+# [T25 §8] 2.13.0 -> 2.14.0: patch PYSEC-2026-4145 (bypass guard PEM saat
+# allow-list campuran ES256+HS256). Kita memakai kombinasi itu di auth_verify,
+# jadi upgrade patch langsung relevan; perilaku decode tidak berubah.
+PyJWT==2.15.0
+email-validator==2.3.0

@@ -1,0 +1,17 @@
+{
+  "name": "langkahtani",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:backend": "cd backend && python -X utf8 scripts/uvicorn_dev.py app.main:app --reload --host 0.0.0.0 --port 8000",
+    "build": "cd frontend && npm run build",
+    "install:all": "cd frontend && npm install && cd ../backend && pip install -r requirements.txt"
+  },
+  "allowScripts": {
+    "sharp@0.32.6": true
+  }
+}

@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.env
+.venv/
+venv/
+env/
+*.sqlite3
+
+# Artefak uji browser (screenshot kegagalan skrip uji di scripts/)
+scripts/realtime_fail.png
+scripts/sources_order_fail.png
+scripts/chat_delete_confirm_fail.png
+scripts/chat_scan_fab_fail.png
+scripts/admin_ai_creds_fail.png
+cleanup_test_users_backup.json
+
+# Skrip debug sementara (artefak lokal, bukan source aplikasi)
+_tmp_*.py

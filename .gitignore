@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Build outputs
+.output/
+dist/
+build/
+
+# Nuxt
+.nuxt/
+.nitro/
+.data/
+.cache/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Logs & temporary files
+*.log
+logs/
+*.tmp
+*.bak
+*.orig
+
+# Test artifacts (screenshots lokal dari skrip backend/scripts)
+backend/scripts/*.png
+
+# Generated local tooling output
+graphify-out/
+.opencode/
+
+# IDE
+.vscode/
+.idea/
+*.sw?
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

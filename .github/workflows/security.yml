@@ -1,0 +1,155 @@
+# ============================================================
+# [T25 §10] Security & Code Quality Checks
+# Audit statis + dependency scan sebelum merge. TANPA job deployment,
+# TANPA akses ke production/DB — aman untuk dipasang sejak sekarang.
+#
+# KEBIJAKAN (lihat laporan Tahap 25):
+#   - BLOCKING   : ruff (F/E9), bandit severity medium+, pip-audit
+#                  (TANPA ignore — fastapi 0.143/starlette 1.7 sudah bersih),
+#                  vue-tsc, secret scan, compile check.
+#   - ADVISORY   : ruff rules gaya penuh, bandit low (temuan sengaja:
+#                  try-except-pass agar logging tak merusak request),
+#                  npm audit (rantai toolchain build belum punya fix —
+#                  tidak ada exploit runtime; lihat laporan T25 §8).
+#   - Pengecualian WAJIB eksplisit (bukan di-ignore diam-diam).
+#
+# Catatan: actions dipin dengan tag versi (v4/v5). Bila kebijakan repo
+# mengharuskan pin SHA penuh, ganti tag dengan commit SHA terkait.
+# ============================================================
+name: security-checks
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# [T25 §10] Minimum permission untuk GITHUB_TOKEN
+permissions:
+  contents: read
+
+jobs:
+  backend-sast:
+    name: Backend SAST (ruff + bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install tooling
+        run: python -m pip install --quiet ruff bandit
+
+      # BLOCKING: error nyata (unused import/variable, syntax, undefined name)
+      - name: Ruff — F & E9 (blocking)
+        run: python -m ruff check backend/app --select F,E9 --output-format concise
+
+      # ADVISORY: seluruh aturan gaya/idiom — temuan diketahui & didokumentasikan
+      # (gaya lama: B008 Depends, S110, BLE001, I001 — jangan di-refactor massal)
+      - name: Ruff — full rules (advisory)
+        continue-on-error: true
+        run: python -m ruff check backend/app --output-format concise
+
+      # BLOCKING: bandit severity >= medium (saat ini 0 temuan medium/high)
+      - name: Bandit — medium+ (blocking)
+        run: python -m bandit -r backend/app -ll -ii -q
+
+      # ADVISORY: bandit low — 39 temuan try/except/pass sengaja (observability)
+      - name: Bandit — low (advisory)
+        continue-on-error: true
+        run: python -m bandit -r backend/app -q
+
+  dependency-audit:
+    name: Dependency audit (pip-audit + npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-audit
+        run: python -m pip install --quiet pip-audit
+
+      # BLOCKING — TANPA pengecualian apa pun sejak upgrade fastapi 0.143.0
+      # (starlette 1.7.0) di Tahap 25: seluruh 14 advisories starlette 0.38.6
+      # (PYSEC-2026-161/1941/1943/2280/2281/248/249) sudah tertutup oleh versi
+      # pin di requirements.txt. Advisory BARU akan langsung merah di sini.
+      - name: pip-audit (blocking, tanpa ignore)
+        run: python -m pip_audit -r backend/requirements.txt
+
+      # ADVISORY: 20 advisories npm (dev/build toolchain: nuxt CLI, simple-git,
+      # nitropack, postcss/tailwind) — mayoritas tanpa fix kompatibel saat ini.
+      # Tetap ditampilkan agar terpantau; jangan jalankan `npm audit fix --force`
+      # (menurunkan nuxt ke 3.7.4 = break).
+      - name: npm audit (advisory)
+        continue-on-error: true
+        run: npm audit
+
+  frontend-typecheck:
+    name: Frontend type check (vue-tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies (npm workspaces)
+        run: npm ci
+
+      - name: Nuxt prepare (generate .nuxt types)
+        run: cd frontend && npx nuxt prepare
+
+      - name: vue-tsc --noEmit (blocking)
+        working-directory: frontend
+        run: ../node_modules/.bin/vue-tsc --noEmit
+
+  secret-scan:
+    name: Secret scan (ter-track & .env)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # BLOCKING: pola key umum di file yang di-track (bukan di node_modules).
+      - name: Cari literal mirip secret
+        run: |
+          set +e
+          git grep -nEI \
+            -e 'AIza[0-9_-]{30,}' \
+            -e 'AQ\.[A-Za-z0-9_-]{30,}' \
+            -e 'sk-[A-Za-z0-9]{30,}' \
+            -e 'gsk_[A-Za-z0-9]{30,}' \
+            -e 're_[A-Za-z0-9]{30,}' \
+            -e 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'
+          rc=$?
+          if [ $rc -eq 0 ]; then
+            echo "::error::Literal mirip secret ditemukan di source ter-track."
+            exit 1
+          fi
+          echo "Secret scan bersih."
+
+      # BLOCKING: file .env tidak boleh masuk repo.
+      - name: .env tidak boleh ter-track
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then
+            echo "::error::File .env ter-track di git!"
+            exit 1
+          fi
+          echo ".env tidak ter-track."
+
+  backend-compile:
+    name: Backend compile smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # BLOCKING: seluruh source backend harus bisa di-compile (tanpa dependensi
+      # runtime — cukup untuk deteksi syntax error sebelum merge).
+      - name: compileall backend/app
+        run: python -m compileall -q backend/app

@@ -1,0 +1,13 @@
+{
+  // https://nuxt.com/docs/guide/concepts/typescript
+  "extends": "./.nuxt/tsconfig.json",
+  "compilerOptions": {
+    // .nuxt/tsconfig.json (regenerasi Nuxt) menyetel types: [] — kembalikan
+    // tipe node agar `process` dikenali di nuxt.config.ts & composables.
+    "types": ["node"],
+    // Skrip uji Node (frontend/scripts/*.ts, dijalankan dengan Node type
+    // stripping) mengimpor modul ber-ekstensi .ts — diminta resolver Node.
+    // Aman: base config sudah noEmit=True (tsc tidak pernah meng-emit).
+    "allowImportingTsExtensions": true
+  }
+}
