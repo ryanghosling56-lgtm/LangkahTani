@@ -138,16 +138,21 @@ export default defineNuxtConfig({
   },
 
   supabase: {
-    // Cookie sesi Supabase (default modul: secure: true).
-    // Browser MENOLAK cookie Secure yang di-set dari http:// selain localhost
-    // (origin tidak "trustworthy") -> sesi terbuang diam-diam dan muncul
-    // "Sesi tidak ditemukan" saat app dibuka lewat IP LAN (http://10.9.210.249).
-    // localhost tetap aman dengan secure false, dan build produksi (HTTPS di
-    // langkahtani.com) tetap true.
+    // Cookie sesi Supabase (dikelola oleh @supabase/ssr di browser & server).
+    // CATATAN ARSITEKTUR KEAMANAN:
+    // 1. `httpOnly`: HARUS false (default @supabase/ssr). Client browser membaca
+    //    dan menulis cookie sesi via document.cookie (createBrowserClient). Jika
+    //    diset true, JavaScript browser tidak dapat membaca session token, memutus
+    //    login client-side, auth state listener, dan token refresh.
+    // 2. `secure`: Aktif (true) di production (HTTPS di langkahtani.com) ATAU bila
+    //    SITE_URL berawalan https://. Di development HTTP (localhost / IP LAN)
+    //    dinonaktifkan (false) karena browser menolak cookie Secure dari origin non-HTTPS.
+    // 3. `sameSite`: 'lax' — wajib agar callback OAuth Google (/auth/callback)
+    //    dan navigasi top-level dapat mengirimkan cookie sesi tanpa terblokir.
     cookieOptions: {
       maxAge: 60 * 60 * 8,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: process.env.NODE_ENV === 'production' || !!process.env.SITE_URL?.startsWith('https://'),
     },
     redirectOptions: {
       login: '/auth',
