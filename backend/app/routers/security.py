@@ -82,13 +82,39 @@ def _summarize(payload) -> list[dict]:
 @router.post("/csp-report", status_code=204)
 async def csp_report(request: Request) -> Response:
     """Terima laporan pelanggaran CSP (telemetri — bukan keputusan keamanan)."""
-    body = await request.body()
-    if len(body) > MAX_REPORT_BYTES:
-        obs.log_event(
-            logging.WARNING, "csp_report_rejected",
-            category="SECURITY", reason="body_too_large", size=len(body),
-        )
-        return Response(status_code=204)
+    # [SEC] Bounded streaming read: jangan buffer body penuh sebelum validasi ukuran.
+    # Tolak header Content-Length > MAX_REPORT_BYTES lebih awal.
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            cl = int(content_length)
+            if cl < 0 or cl > MAX_REPORT_BYTES:
+                obs.log_event(
+                    logging.WARNING, "csp_report_rejected",
+                    category="SECURITY", reason="body_too_large", size=cl,
+                )
+                return Response(status_code=413, content="Payload Too Large")
+        except (ValueError, TypeError):
+            obs.log_event(
+                logging.WARNING, "csp_report_rejected",
+                category="SECURITY", reason="invalid_content_length",
+            )
+            return Response(status_code=400, content="Invalid Content-Length")
+
+    # Streaming read dengan hard cap agar chunked transfer tidak bypass limit
+    chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > MAX_REPORT_BYTES:
+            obs.log_event(
+                logging.WARNING, "csp_report_rejected",
+                category="SECURITY", reason="body_too_large", size=total_bytes,
+            )
+            return Response(status_code=413, content="Payload Too Large")
+        chunks.append(chunk)
+
+    body = b"".join(chunks)
 
     try:
         payload = json.loads(body.decode("utf-8", "ignore") or "{}")

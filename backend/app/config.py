@@ -76,10 +76,13 @@ class Settings(BaseSettings):
     # services/rate_limit.py (perilaku lama TIDAK berubah). Ubah lewat env
     # tanpa menyentuh kode; jangan taruh secret di sini.
     RATE_LIMIT_ENABLED: bool = True       # master switch (false = semua lewat)
-    # Percayai X-Forwarded-For / X-Real-IP (DIAKTIFKAN saat di belakang
-    # reverse proxy). Matikan (false) bila backend diekspos langsung ke
-    # internet agar header IP tidak bisa dipalsukan untuk hindari limit.
-    RATE_TRUST_PROXY_HEADERS: bool = True
+    # Percayai X-Forwarded-For / X-Real-IP / CF-Connecting-IP.
+    # Default false (anti-spoofing). Aktifkan HANYA bila backend berada
+    # di belakang reverse proxy / tunnel tepercaya.
+    RATE_TRUST_PROXY_HEADERS: bool = False
+    # Daftar IP / CIDR proxy tepercaya (pemisah koma).
+    # Default: loopback (127.0.0.1, ::1) untuk tunnel/proxy lokal.
+    RATE_TRUSTED_PROXIES: str = "127.0.0.1,::1"
     # Umum (burst guard ASGI utk semua /api/v1/*)
     RATE_GENERAL_IP_PER_MINUTE: int = 600      # per IP (anonymous & backstop)
     RATE_GENERAL_TOKEN_PER_MINUTE: int = 900   # per Bearer token (hash, tdk disimpan)

@@ -38,6 +38,7 @@ DIANONIMKAN, subjek (user id / hash token), dan retry_after. TIDAK PERNAH
 mencatat: API key, Bearer token, isi image, atau data privat user.
 """
 import hashlib
+import ipaddress
 import json
 import time
 from collections import defaultdict, deque
@@ -99,7 +100,50 @@ def _trust_proxy() -> bool:
     try:
         return bool(get_settings().RATE_TRUST_PROXY_HEADERS)
     except Exception:  # noqa: BLE001
-        return True
+        return False  # Fail-closed
+
+
+def _get_trusted_proxies_setting() -> str:
+    try:
+        return str(getattr(get_settings(), "RATE_TRUSTED_PROXIES", "127.0.0.1,::1") or "")
+    except Exception:  # noqa: BLE001
+        return "127.0.0.1,::1"
+
+
+def _normalize_ip(val: str | None) -> str | None:
+    """Validasi dan normalisasi string IP (IPv4 / IPv6). Return None jika invalid."""
+    if not val:
+        return None
+    val = val.strip()
+    try:
+        return str(ipaddress.ip_address(val))
+    except (ValueError, AttributeError):
+        return None
+
+
+def _is_trusted_proxy(ip_str: str | None, trusted_list: str) -> bool:
+    """Cek apakah IP berada dalam daftar IP atau CIDR proxy tepercaya."""
+    if not ip_str:
+        return False
+    try:
+        target = ipaddress.ip_address(ip_str.strip())
+    except (ValueError, AttributeError):
+        return False
+
+    for item in trusted_list.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            if "/" in item:
+                if target in ipaddress.ip_network(item, strict=False):
+                    return True
+            else:
+                if target == ipaddress.ip_address(item):
+                    return True
+        except ValueError:
+            continue
+    return False
 
 
 class SlidingWindowLimiter:
@@ -117,15 +161,60 @@ class SlidingWindowLimiter:
 
     # ---------- identitas ----------
     @staticmethod
-    def client_ip_from_headers(fwd: str | None, real_ip: str | None, client_host: str | None) -> str:
-        if _trust_proxy():
-            if fwd:
-                return fwd.split(",")[0].strip()
-            if real_ip:
-                return real_ip.strip()
-        if client_host:
-            return client_host
-        return "unknown"
+    def client_ip_from_headers(
+        fwd: str | None,
+        real_ip: str | None,
+        client_host: str | None,
+        cf_connecting_ip: str | None = None,
+        trust_proxy: bool | None = None,
+        trusted_proxies: str | None = None,
+    ) -> str:
+        norm_source = _normalize_ip(client_host)
+        source_fallback = norm_source or (client_host.strip() if client_host and client_host.strip() else "unknown")
+
+        should_trust = _trust_proxy() if trust_proxy is None else bool(trust_proxy)
+        if not should_trust:
+            return source_fallback
+
+        trusted_list = (
+            _get_trusted_proxies_setting() if trusted_proxies is None else trusted_proxies
+        )
+
+        # Peer langsung (socket / client_host) HARUS berasal dari proxy tepercaya
+        if not _is_trusted_proxy(client_host, trusted_list):
+            return source_fallback
+
+        # 1. Cloudflare Connecting IP (paling otoritatif di balik Cloudflare/tunnel)
+        if cf_connecting_ip:
+            norm_cf = _normalize_ip(cf_connecting_ip)
+            if norm_cf:
+                return norm_cf
+
+        # 2. X-Real-IP jika valid
+        if real_ip:
+            norm_real = _normalize_ip(real_ip)
+            if norm_real:
+                return norm_real
+
+        # 3. X-Forwarded-For: telusuri dari kanan (hop terdekat proxy tepercaya)
+        # Ambil hop untrusted paling kanan (client IP asli)
+        if fwd:
+            hops = [h.strip() for h in fwd.split(",") if h.strip()]
+            for hop in reversed(hops):
+                norm_hop = _normalize_ip(hop)
+                if not norm_hop:
+                    # Hop malformed diabaikan
+                    continue
+                if not _is_trusted_proxy(norm_hop, trusted_list):
+                    return norm_hop
+
+            # Jika seluruh hop valid adalah proxy tepercaya, ambil hop valid paling kiri
+            for hop in hops:
+                norm_hop = _normalize_ip(hop)
+                if norm_hop:
+                    return norm_hop
+
+        return source_fallback
 
     @classmethod
     def _client_ip(cls, request: Request) -> str:
@@ -133,6 +222,7 @@ class SlidingWindowLimiter:
             request.headers.get("x-forwarded-for"),
             request.headers.get("x-real-ip"),
             request.client.host if request.client else None,
+            cf_connecting_ip=request.headers.get("cf-connecting-ip"),
         )
 
     # ---------- inti jendela geser ----------
@@ -469,6 +559,7 @@ class RateLimitMiddleware:
             headers.get("x-forwarded-for"),
             headers.get("x-real-ip"),
             (scope.get("client") or (None,))[0],
+            cf_connecting_ip=headers.get("cf-connecting-ip"),
         )
         method = scope.get("method", "-")
         auth = headers.get("authorization") or ""

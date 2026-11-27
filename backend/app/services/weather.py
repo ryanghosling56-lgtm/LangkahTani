@@ -5,6 +5,8 @@ Fetches weather data from Open-Meteo API.
 
 import httpx
 import time
+import threading
+from collections import OrderedDict
 from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -20,9 +22,16 @@ from ..schemas.weather import WeatherSummary, DailyWeather, HourlyRainWindow, Cu
 # [T26 cuaca] Entry cache kini menyimpan RAW hourly per-jam juga, agar
 # 'current' (kondisi saat ini) dapat di-derive ULANG per request — segar
 # sesuai jam berjalan walau summary berusia mendekati TTL.
+#
+# [SEC] Bounded LRU: hard cap _WEATHER_CACHE_MAX_ENTRIES mencegah OOM
+# dari koordinat unik tanpa batas. Eviction order: expired dulu, lalu
+# LRU (oldest-inserted) sampai di bawah cap.
+# ponytail: jika butuh cross-process cache, pindah ke Redis/memcached.
 # =====================
 _WEATHER_CACHE_TTL = 900  # detik
-_weather_cache: dict[str, tuple[float, WeatherSummary, dict]] = {}
+_WEATHER_CACHE_MAX_ENTRIES = 256
+_weather_cache: OrderedDict[str, tuple[float, WeatherSummary, dict]] = OrderedDict()
+_weather_cache_lock = threading.Lock()
 
 
 WMO_CODES = {
@@ -142,11 +151,16 @@ async def fetch_weather(latitude: float, longitude: float) -> WeatherSummary:
     # berdekatan berbagi prakiraan yang sama, aman)
     cache_key = f"{round(latitude, 2)}:{round(longitude, 2)}"
     now_ts = time.monotonic()
-    cached = _weather_cache.get(cache_key)
-    if cached and now_ts - cached[0] < _WEATHER_CACHE_TTL:
+    with _weather_cache_lock:
+        cached = _weather_cache.get(cache_key)
+        if cached and now_ts - cached[0] < _WEATHER_CACHE_TTL:
+            _weather_cache.move_to_end(cache_key)  # LRU touch
+            c_summary, c_hourly = cached[1], cached[2]
+        else:
+            cached = None
+    if cached:
         # [T26 cuaca] current di-derive ULANG dari hourly mentah tersimpan
         # -> selalu sinkron jam berjalan (bukan snapshot 15 menit lalu).
-        c_summary, c_hourly = cached[1], cached[2]
         try:
             _now = datetime.now(ZoneInfo("Asia/Jakarta"))
         except Exception:
@@ -321,12 +335,17 @@ async def fetch_weather(latitude: float, longitude: float) -> WeatherSummary:
         current=current,
     )
 
-    # Simpan ke cache (evict entri kedaluwarsa bila cache membengkak)
-    if len(_weather_cache) > 128:
-        expired = [k for k, (t, _, _) in _weather_cache.items() if now_ts - t >= _WEATHER_CACHE_TTL]
-        for k in expired:
-            _weather_cache.pop(k, None)
+    # [SEC] Simpan ke cache (bounded LRU + TTL eviction)
     # [T26 cuaca] Simpan hourly mentah ikut -> current dapat di-derive
     # ulang per request selama TTL (selalu sinkron jam berjalan).
-    _weather_cache[cache_key] = (now_ts, summary, data.get("hourly") or {})
+    with _weather_cache_lock:
+        # Evict expired entries first
+        expired = [k for k, (t, _, _) in _weather_cache.items() if now_ts - t >= _WEATHER_CACHE_TTL]
+        for k in expired:
+            del _weather_cache[k]
+        # Evict oldest (LRU) if still at capacity
+        while len(_weather_cache) >= _WEATHER_CACHE_MAX_ENTRIES:
+            _weather_cache.popitem(last=False)
+        _weather_cache[cache_key] = (now_ts, summary, data.get("hourly") or {})
+        _weather_cache.move_to_end(cache_key)
     return summary
