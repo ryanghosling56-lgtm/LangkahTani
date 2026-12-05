@@ -35,3 +35,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_ai_credentials_env_ref
 -- Bootstrap mengisi baris environment saat startup backend / tombol
 -- "Sinkron .env" di Admin. Tidak ada backfill SQL di sini (backend yang
 -- mengisi agar aturan dedup + nama + priority konsisten dengan kode).
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '042',
+    'credential_registry_source',
+    'Menambah kolom source, api_key_env, env_fingerprint dan unique index env pada ai_credentials'
+  )
+ON CONFLICT (version) DO NOTHING;

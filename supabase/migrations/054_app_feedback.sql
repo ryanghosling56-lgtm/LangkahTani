@@ -110,3 +110,12 @@ DROP POLICY IF EXISTS "user_feedback_state_admin_all" ON user_feedback_state;
 CREATE POLICY "user_feedback_state_admin_all"
   ON user_feedback_state FOR ALL
   USING (auth.role() = 'service_role');
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '054',
+    'app_feedback',
+    'Tabel app_feedback dan user_feedback_state untuk ulasan aplikasi pengguna dan pelacakan cooldown prompt'
+  )
+ON CONFLICT (version) DO NOTHING;

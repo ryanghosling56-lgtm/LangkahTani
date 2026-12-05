@@ -178,3 +178,12 @@ CREATE POLICY "user_achievements_admin_all"
 --   baca artikel belum ada di sistem (tidak membuat data palsu).
 --   Master achievement tetap dibuat agar siap saat sistemnya ada.
 -- ============================================================
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '036',
+    'harvest_achievements',
+    'Tabel harvest_records, achievements, dan user_achievements beserta 7 seed achievement awal'
+  )
+ON CONFLICT (version) DO NOTHING;
