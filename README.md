@@ -2,6 +2,26 @@
 
 Platform pemandu bertani berbasis AI untuk petani pemula dan urban farmer.
 
+> **Untuk agent/AI dan kontributor:** baca **`AGENTS.md`** di root repository sebelum
+> melakukan perubahan apa pun. Dokumen itu berisi aturan permanen: branch model
+> (`main` + `feat/*`/`fix/*`/`chore/*`), PR + required CI checks, deployment
+> frontend (Cloudflare Pages) dan backend (DOM Cloud manual), serta aturan migrasi
+> dan RLS Supabase.
+
+## Branch & Deployment (ringkas)
+
+| Item | Nilai |
+|---|---|
+| Branch utama | `main` (dilindungi; PR + 5 required check wajib) |
+| Branch kerja | `feat/<nama>`, `fix/<nama>`, `chore/<nama>` — dibuat dari `main` |
+| Frontend produksi | `https://langkahtani.web.id` — Cloudflare Pages, production branch `main` |
+| Backend produksi | `https://langkahtani-api.sgp.dom.my.id` — DOM Cloud, **deploy manual** |
+| CI | `.github/workflows/security.yml` — validasi saja, **tanpa** job deploy |
+
+Alur singkat: buat branch dari `main` → commit → jalankan verifikasi lokal → push →
+buka PR ke `main` → tunggu 5 required check hijau → review diff → merge → verifikasi
+deployment.
+
 ## Struktur Proyek
 
 ```

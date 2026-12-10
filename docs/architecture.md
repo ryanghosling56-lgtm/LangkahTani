@@ -1,6 +1,6 @@
 # Arsitektur Sistem
 
-> Terakhir diperbarui: 26 November 2026
+> Terakhir diperbarui: 10 Desember 2026
 
 ## Gambaran besar
 
@@ -88,12 +88,15 @@ registry), `auth_verify.py`, `gotrue.py`, `supabase.py`, `roadmap.py`,
 
 ## Data & migrasi (`supabase/`)
 
-- 55 migrasi SQL bernomor `001`–`055`, diterapkan berurutan.
+- 57 migrasi SQL bernomor `001`–`057`, diterapkan berurutan. Tabel pelacak
+  `schema_migrations` dibuat oleh migrasi `026`; setiap migrasi baru wajib mencatat
+  dirinya ke tracker tersebut (idempotent, `ON CONFLICT (version) DO NOTHING`).
 - Domain tabel: tanaman & roadmap (`001`, `004`, `017`, `019`), tugas harian
   (`005`, `018`), scan kesehatan (`006`), pengetahuan (`007`, `027`, `035`),
   profil & kebun (`009`, `014`, `024`), admin/CMS (`016`), pencapaian & panen
   (`036`), bacaan artikel (`037`), chat AI & credential (`038`–`045`), storage
-  (`046`, `050`, `051`), growth (`052`, `053`), feedback (`054`, `055`).
+  (`046`, `050`, `051`), growth (`052`, `053`), feedback (`054`, `055`),
+  ownership roadmap (`056`), perbaikan fungsi `is_owned_content_object` (`057`).
 - **RLS aktif** di tabel relevan; kepemilikan baris dipaksa lewat policy, bukan
   hanya filter di aplikasi. Storage punya policy kepemilikan per path.
 
