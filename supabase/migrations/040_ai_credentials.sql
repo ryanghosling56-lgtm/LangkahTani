@@ -71,3 +71,12 @@ DROP TRIGGER IF EXISTS trg_ai_credentials_updated ON ai_credentials;
 CREATE TRIGGER trg_ai_credentials_updated
   BEFORE UPDATE ON ai_credentials
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '040',
+    'ai_credentials',
+    'Tabel ai_credentials terenkripsi Fernet untuk AI Gateway / Model Router'
+  )
+ON CONFLICT (version) DO NOTHING;

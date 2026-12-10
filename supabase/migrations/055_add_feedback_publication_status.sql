@@ -45,3 +45,12 @@ CREATE INDEX IF NOT EXISTS idx_app_feedback_published ON app_feedback(published_
 -- 3. Catatan: Migrasi ini idempotent
 -- =====================
 -- Aman dijalankan berulang kali. Kolom baru hanya akan ditambahkan jika belum ada.
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '055',
+    'add_feedback_publication_status',
+    'Menambah enum feedback_status_enum dan kolom status, user_approved, published_at pada app_feedback'
+  )
+ON CONFLICT (version) DO NOTHING;

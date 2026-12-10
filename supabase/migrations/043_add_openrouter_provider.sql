@@ -17,3 +17,12 @@
 INSERT INTO ai_providers (slug, name, api_key_env, is_active, priority)
 VALUES ('openrouter', 'OpenRouter', '', true, 30)
 ON CONFLICT (slug) DO NOTHING;
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '043',
+    'add_openrouter_provider',
+    'Menambah provider openrouter ke ai_providers dengan priority 30'
+  )
+ON CONFLICT (version) DO NOTHING;

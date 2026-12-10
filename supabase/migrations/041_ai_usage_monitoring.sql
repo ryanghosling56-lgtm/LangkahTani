@@ -26,3 +26,12 @@ ALTER TABLE ai_usage_events
 CREATE INDEX IF NOT EXISTS idx_ai_usage_error_code
   ON ai_usage_events(error_code, created_at DESC)
   WHERE error_code IS NOT NULL;
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '041',
+    'ai_usage_monitoring',
+    'Menambah kolom duration_ms dan error_code serta index error pada ai_usage_events'
+  )
+ON CONFLICT (version) DO NOTHING;

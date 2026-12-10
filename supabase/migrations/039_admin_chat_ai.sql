@@ -186,3 +186,12 @@ DROP TRIGGER IF EXISTS trg_ai_settings_updated ON ai_admin_settings;
 CREATE TRIGGER trg_ai_settings_updated
   BEFORE UPDATE ON ai_admin_settings
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Catat ke tracker (idempotent)
+INSERT INTO schema_migrations (version, name, notes) VALUES
+  (
+    '039',
+    'admin_chat_ai',
+    'Tabel ai_providers, ai_models, ai_admin_settings, dan ai_usage_events untuk Admin > Chat AI'
+  )
+ON CONFLICT (version) DO NOTHING;
