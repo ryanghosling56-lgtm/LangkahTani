@@ -1,6 +1,6 @@
 # Open Questions
 
-> Terakhir diperbarui: 26 November 2026
+> Terakhir diperbarui: 10 Desember 2026
 
 Pertanyaan yang **memblokir atau membatasi** pekerjaan berikutnya. Setiap item
 butuh keputusan/tindakan pemilik proyek, bukan sekadar perubahan kode.
@@ -21,27 +21,22 @@ bisa memakai key yang sudah dicabut tanpa terlihat.
 
 ---
 
-## Q2 — Remote Git dan izin push (P0)
+## Q2 — Remote Git dan izin push (SELESAI)
 
-**Konteks:** `git remote -v` kosong. Repo lokal punya `main` dan
-`security/remediation-run-2`.
-
-**Dibutuhkan:** alamat repository **private** dan konfirmasi push.
-
-**Dampak bila ditunda:** tidak ada backup eksternal; kolaborasi/CI GitHub
-(`.github/workflows/security.yml`) belum berjalan.
+**Status:** selesai. Remote publik aktif: `ryanghosling56-lgtm/LangkahTani`.
+`main` dilindungi (PR + 5 required check CI; force-push dan penghapusan branch
+diblokir). CI `security-checks` berjalan pada push/PR ke `main`.
 
 ---
 
-## Q3 — Daftar 8 temuan Security Remediation Run-2 (P0)
+## Q3 — Daftar 8 temuan Security Remediation Run-2 (SELESAI)
 
-**Konteks:** disebut ada 8 confirmed findings, tetapi daftar detailnya belum
-tersimpan sebagai dokumen di repo.
-
-**Dibutuhkan:** daftar temuan + tingkat keparahan + bukti, agar perbaikan bisa
-diverifikasi satu per satu.
-
-**Dampak bila ditunda:** remediasi berisiko melebar atau mengulang audit yang sama.
+**Status:** selesai. Kedelapan temuan sudah diperbaiki dan ter-merge ke `main`
+via PR #2, lalu masuk rilis `v0.1.0-security-remediation` bersama Phase 0 (PR #3).
+Jejak perubahan dapat ditelusuri lewat riwayat commit dan script uji terkait
+(`test_security_fixes_run1.py`, `test_rate_limit_ip_security.py`,
+`test_weather_cache_security.py`, `test_csp_report_security.py`,
+`test_ci_tooling_pinned.py`, `test_crop_roadmaps_rls_security.py`).
 
 ---
 
@@ -76,12 +71,17 @@ untuk inline script Nuxt dan mengubah header menjadi enforcing.
 
 ---
 
-## Q7 — Domain produksi, TLS, dan HSTS (P2)
+## Q7 — HSTS di domain produksi (P2)
 
-**Konteks:** HSTS sengaja ditunda karena dev berjalan di HTTP.
+**Konteks:** Domain produksi `https://langkahtani.web.id` sudah aktif dengan TLS
+(Cloudflare). HSTS sebelumnya ditunda karena dev berjalan di HTTP.
 
-**Dibutuhkan:** domain produksi + TLS aktif, lalu keputusan mengaktifkan HSTS
-beserta `includeSubDomains`/`preload` atau tidak.
+**Dibutuhkan:** keputusan mengaktifkan HSTS beserta `includeSubDomains`/`preload`
+atau tidak, setelah memastikan seluruh subdomain (termasuk
+`www.langkahtani.web.id` dan backend DOM Cloud) benar-benar melayani HTTPS.
+
+**Risiko:** mengaktifkan `preload` sebelum semua subdomain siap dapat mengunci
+origin ke HTTPS secara permanen di browser pengguna.
 
 ---
 
@@ -109,7 +109,9 @@ tidak mengumpulkannya), dan empat skrip AI test tidak dilacak Git.
 ## Q10 — Pemisahan environment Supabase dev/produksi (P3)
 
 **Konteks:** konfigurasi hanya berupa satu set `.env`; belum ada bukti pemisahan
-project dev dan produksi.
+project dev dan produksi. Deployment produksi (frontend Cloudflare Pages, backend
+DOM Cloud) **sudah berjalan** dan memakai project Supabase yang sama
+(`vsrjrrakzjfzftxwarfq`), sehingga preview deployment berbagi data produksi.
 
 **Dibutuhkan:** keputusan jumlah project Supabase dan alur migrasi ke produksi
-(mis. staging → produksi) sebelum deployment pertama.
+(mis. staging → produksi).

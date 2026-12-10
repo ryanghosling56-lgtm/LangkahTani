@@ -1,6 +1,10 @@
 # Setup & Menjalankan Proyek
 
-> Terakhir diperbarui: 26 November 2026
+> Terakhir diperbarui: 10 Desember 2026
+
+> **Aturan kerja & workflow Git:** lihat `AGENTS.md` di root repository. Dokumen itu
+> adalah instruksi utama untuk branch model, PR + required CI checks, deployment
+> frontend/backend, dan aturan database. Dokumen ini hanya membahas setup lokal.
 
 ## Prasyarat
 
@@ -17,7 +21,7 @@ Repo memakai npm workspaces (`package.json` root berisi `frontend` dan `backend`
 ## 1. Clone dan dependency
 
 ```bash
-git clone <url-repo-private> Langkahtani-dev
+git clone https://github.com/ryanghosling56-lgtm/LangkahTani.git Langkahtani-dev
 cd Langkahtani-dev
 npm install                      # frontend + workspace root
 python -m venv backend/venv
@@ -58,9 +62,19 @@ dan `frontend/.gitignore`.
 
 ## 3. Database
 
-Terapkan migrasi `supabase/migrations/001`–`055` **berurutan** ke project
+Terapkan migrasi `supabase/migrations/001`–`057` **berurutan** ke project
 Supabase (SQL Editor atau Supabase CLI). Migrasi `026` membuat tabel pelacak
 `schema_migrations`; jangan lewati nomor.
+
+Untuk memeriksa migrasi mana yang belum diterapkan, jalankan:
+
+```bash
+python backend/scripts/check_migrations.py
+```
+
+Script ini membandingkan file di `supabase/migrations/` dengan catatan di
+`schema_migrations` dan melaporkan migrasi PENDING. **Adanya file migrasi di Git
+tidak berarti migrasi sudah diterapkan ke database.**
 
 Pastikan bucket Storage `avatars` dan `plant-scans` ada sesuai migrasi
 `012`, `013`, `046`, `050`, `051`.
