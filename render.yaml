@@ -1,0 +1,137 @@
+# ============================================================
+# Render Blueprint — LangkahTani Backend
+# ============================================================
+# Menggantikan hosting DOM Cloud yang memblokir egress (firewall
+# whitelist) sehingga Supabase & Open-Meteo tidak bisa dijangkau.
+# Render Free mengizinkan outbound HTTP(S) ke host mana pun.
+#
+# Cara pakai: Render Dashboard -> New -> Blueprint -> pilih repo ini.
+# Nilai bertanda `sync: false` TIDAK disimpan di git; Render akan
+# meminta Anda mengisinya sekali di dashboard.
+# ============================================================
+services:
+  - type: web
+    name: langkahtani-api
+    runtime: python
+    # Monorepo: backend FastAPI ada di subfolder `backend`.
+    rootDir: backend
+    plan: free
+    # Singapura — paling dekat ke pengguna Indonesia dan konsisten
+    # dengan domain lama (*.sgp.dom.my.id).
+    region: singapore
+    branch: main
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    # run.py membaca PORT dari environment dan mengikat 0.0.0.0.
+    startCommand: python run.py
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      # --------------------------------------------------------
+      # Python WAJIB dipin ke 3.13.5.
+      #
+      # Default Render untuk service baru = 3.14.10. requirements.txt
+      # memin `pydantic==2.9.0` yang menarik `pydantic-core==2.23.2`,
+      # dan versi itu TIDAK menyediakan wheel cp314 (hanya cp38-cp313).
+      # Di Python 3.14, pip akan mencoba membangun pydantic-core dari
+      # source — butuh toolchain Rust — dan install GAGAL.
+      #
+      # 3.13.5 juga versi yang dipakai CI (.github/workflows/security.yml),
+      # jadi perilaku build identik dengan yang sudah teruji.
+      # --------------------------------------------------------
+      - key: PYTHON_VERSION
+        value: 3.13.5
+
+      # --------------------------------------------------------
+      # Rate limiting di belakang reverse proxy.
+      # Render meneruskan request lewat load balancer, sehingga peer
+      # langsung (scope["client"]) BUKAN loopback melainkan IP LB.
+      # Tanpa setelan ini uvicorn TIDAK menulis ulang scope["client"],
+      # dan karena RATE_TRUST_PROXY_HEADERS=false, SEMUA pengguna
+      # berbagi satu kuota per-IP (mis. OTP reset password: 3x/5menit
+      # untuk seluruh pengguna).
+      #
+      # `*` membuat uvicorn mengambil IP klien dari X-Forwarded-For
+      # yang dipasang tepi Render. Catatan jujur: entri paling kiri
+      # XFF dapat dipalsukan klien, jadi ini HANYA memengaruhi
+      # identitas rate limit — TIDAK memengaruhi autentikasi (token
+      # Bearer tetap diverifikasi ke Supabase). Untuk basis pengguna
+      # kecil ini trade-off yang wajar; bila perlu anti-spoof ketat,
+      # isi dengan CIDR load balancer Render Anda.
+      # --------------------------------------------------------
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # App TIDAK perlu mem-parse XFF sendiri: uvicorn sudah menulis
+      # IP asli ke scope["client"]. Membiarkannya false mencegah
+      # header XFF dipakai ganda.
+      - key: RATE_TRUST_PROXY_HEADERS
+        value: "false"
+
+      # --------------------------------------------------------
+      # Runtime dasar
+      # --------------------------------------------------------
+      - key: DEBUG
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+
+      # --------------------------------------------------------
+      # CORS — WAJIB berisi origin frontend produksi.
+      # Tanpa ini browser memblokir semua panggilan API.
+      # Pisahkan dengan koma, tanpa spasi.
+      # --------------------------------------------------------
+      - key: CORS_ORIGINS
+        sync: false
+
+      # --------------------------------------------------------
+      # Supabase — SUMBER DATA UTAMA.
+      # SUPABASE_URL wajib terisi: bila kosong,
+      # services/auth_verify.py langsung `return None` dan SEMUA
+      # endpoint ber-token membalas 401.
+      # --------------------------------------------------------
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+
+      # Kunci enkripsi kredensial AI yang disimpan admin di DB.
+      # Bila kosong, diturunkan dari SUPABASE_SERVICE_ROLE_KEY.
+      - key: AI_CREDENTIAL_SECRET
+        sync: false
+
+      # --------------------------------------------------------
+      # Provider AI
+      # --------------------------------------------------------
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY_2
+        sync: false
+      - key: GEMINI_API_KEY_3
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY_2
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+
+      # --------------------------------------------------------
+      # Email (OTP / reset password) — lewat API Resend (HTTPS).
+      # Render memblokir port SMTP 25/465/587, jadi jangan pakai SMTP.
+      # --------------------------------------------------------
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+
+      # --------------------------------------------------------
+      # Cuaca — Open-Meteo tidak butuh API key.
+      # Nilai default sudah benar; ditulis eksplisit agar jelas.
+      # --------------------------------------------------------
+      - key: OPEN_METEO_BASE_URL
+        value: https://api.open-meteo.com/v1
