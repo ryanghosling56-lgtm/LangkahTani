@@ -29,6 +29,7 @@ const {
   conversations,
   loadingHistory,
   historyError,
+  sessionExpired,
   historyFilter,
   historySearch,
   conversationId,
@@ -132,6 +133,7 @@ async function onDelete(id: string) {
             :conversations="conversations"
             :loading="loadingHistory"
             :error="historyError"
+            :session-expired="sessionExpired"
             v-model:filter="historyFilter"
             v-model:search="historySearch"
             :active-id="conversationId"
@@ -154,6 +156,7 @@ async function onDelete(id: string) {
                 :conversations="conversations"
                 :loading="loadingHistory"
                 :error="historyError"
+                :session-expired="sessionExpired"
                 v-model:filter="historyFilter"
                 v-model:search="historySearch"
                 :active-id="conversationId"

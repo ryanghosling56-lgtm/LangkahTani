@@ -16,6 +16,7 @@ const {
   conversationId,
   sending,
   error,
+  sessionExpired,
   meta,
   mode,
   sendMessage,
@@ -162,6 +163,13 @@ const props = withDefaults(defineProps<{ hideHeader?: boolean }>(), {
     <div v-if="error" class="mx-4 mt-2 flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
       <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5" />
       <span class="flex-1">{{ error }}</span>
+      <NuxtLink
+        v-if="sessionExpired"
+        to="/auth?redirect=/dashboard/chat"
+        class="px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 transition-colors shrink-0"
+      >
+        Login ulang
+      </NuxtLink>
       <button type="button" class="p-0.5 hover:bg-red-100 rounded" aria-label="Tutup" @click="error = null">
         <X class="w-3.5 h-3.5" />
       </button>

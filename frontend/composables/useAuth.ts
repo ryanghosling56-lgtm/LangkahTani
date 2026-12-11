@@ -144,7 +144,7 @@ export function useAuth() {
   // =====================
   // LOGIN with Email + Password
   // =====================
-  async function login(data: { email: string; password: string }) {
+  async function login(data: { email: string; password: string; redirect?: string | null }) {
     clearError()
     const auth = getAuth()
     if (!auth) { setError('Supabase tidak terkonfigurasi. Periksa file .env'); return false }
@@ -186,7 +186,14 @@ export function useAuth() {
       const isOnboarded = await checkOnboardingStatus()
       
       if (isOnboarded) {
-        await navigateTo('/dashboard')
+        // Hormati ?redirect= (mis. dari banner "Login ulang" Chat AI) supaya
+        // user kembali ke halaman asalnya, bukan selalu /dashboard.
+        // Hanya path internal relatif yang diterima (anti open-redirect).
+        const target = data.redirect
+        const safe = typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/auth')
+          ? target
+          : null
+        await navigateTo(safe || '/dashboard')
       } else {
         await navigateTo('/onboarding')
       }

@@ -45,19 +45,143 @@ export interface ConversationSummary {
 
 export type ChatMode = 'otomatis' | 'super_cepat' | 'analisis'
 
+const SESSION_EXPIRED_MSG = 'Sesi login Anda telah berakhir. Silakan login ulang untuk melanjutkan.'
+const TOKEN_REFRESH_MARGIN_MS = 60_000
+let refreshInFlight: Promise<string | null> | null = null
+
 export function useChatAI() {
   const client = useSupabaseClient<any>()
   const user = useSupabaseUser()
   const config = useRuntimeConfig()
 
   function backendUrl(): string {
-    return (config.public as any).backendUrl || 'http://localhost:8000'
+    return String((config.public as any).backendUrl || 'http://localhost:8000').replace(/\/+$/, '')
   }
 
-  async function authHeaders(): Promise<Record<string, string> | null> {
+  function isUnauthorizedError(err: any): boolean {
+    const status = err?.status ?? err?.statusCode ?? err?.response?.status ?? err?.data?.statusCode
+    return status === 401
+  }
+
+  /**
+   * Sesi TERBUKTI masih valid (token ada / refresh berhasil): bersihkan state
+   * "sesi berakhir" BESERTA banner error yang tertinggal dari kegagalan
+   * sebelumnya. Tanpa ini, user yang sudah login ulang masih melihat banner
+   * "Sesi login Anda telah berakhir" sampai ia mengirim pesan baru.
+   * Catatan: banner error lain (mis. 429/500) TIDAK ikut dihapus.
+   */
+  function clearSessionExpiredState() {
+    if (!sessionExpired.value) return
+    sessionExpired.value = false
+    if (error.value === SESSION_EXPIRED_MSG) error.value = null
+    if (historyError.value === SESSION_EXPIRED_MSG) historyError.value = null
+  }
+
+  /**
+   * Segarkan access token Supabase — DIDEDUPLIKASI.
+   * Supabase memakai Refresh Token Rotation: dua `refreshSession()` paralel
+   * dengan refresh token yang sama membuat salah satunya ditolak (token sudah
+   * dirotasi) dan sesi bisa ikut terhapus. Karena itu SEMUA pemanggil berbagi
+   * satu promise in-flight (`refreshInFlight`).
+   */
+  async function refreshAccessToken(): Promise<string | null> {
+    if (refreshInFlight) return refreshInFlight
+    const task = (async (): Promise<string | null> => {
+      try {
+        const { data, error: refreshErr } = await client.auth.refreshSession()
+        const token = data?.session?.access_token
+        if (refreshErr || !token) {
+          sessionExpired.value = true
+          return null
+        }
+        clearSessionExpiredState()
+        return token
+      } catch {
+        sessionExpired.value = true
+        return null
+      }
+    })()
+    refreshInFlight = task
+    // Bersihkan SETELAH promise benar-benar selesai (bukan di dalam body
+    // async): bila body gagal secara sinkron, `finally` di dalamnya bisa jalan
+    // SEBELUM assignment di atas sehingga `refreshInFlight` tertinggal
+    // menunjuk promise yang sudah selesai (refresh berikutnya selalu
+    // mengembalikan token basi). Guard identitas: jangan hapus refresh yang
+    // lebih baru.
+    const cleanup = () => {
+      if (refreshInFlight === task) refreshInFlight = null
+    }
+    task.then(cleanup, cleanup)
+    return task
+  }
+
+  async function authHeaders(forceRefresh = false): Promise<Record<string, string> | null> {
+    if (forceRefresh) {
+      const refreshed = await refreshAccessToken()
+      return refreshed ? { Authorization: `Bearer ${refreshed}` } : null
+    }
     const { data: { session } } = await client.auth.getSession()
-    if (!session?.access_token) return null
-    return { Authorization: `Bearer ${session.access_token}` }
+    const token = session?.access_token
+    const expiresAtMs = typeof session?.expires_at === 'number' ? session.expires_at * 1000 : null
+    const isNearExpiry = expiresAtMs !== null && expiresAtMs <= Date.now() + TOKEN_REFRESH_MARGIN_MS
+    if (token && isNearExpiry) {
+      const refreshed = await refreshAccessToken()
+      if (refreshed) return { Authorization: `Bearer ${refreshed}` }
+      // Refresh proaktif gagal (mis. jaringan putus sesaat) padahal token lama
+      // BELUM kedaluwarsa: tetap pakai token lama. Backend tetap memvalidasi;
+      // bila ternyata ditolak, jalur 401 di fetchWithAuthRetry yang menangani.
+      if (expiresAtMs !== null && expiresAtMs > Date.now()) {
+        clearSessionExpiredState()
+        return { Authorization: `Bearer ${token}` }
+      }
+      return null
+    }
+    if (!token) {
+      const refreshed = await refreshAccessToken()
+      return refreshed ? { Authorization: `Bearer ${refreshed}` } : null
+    }
+    clearSessionExpiredState()
+    return { Authorization: `Bearer ${token}` }
+  }
+
+  async function fetchWithAuthRetry<T>(
+    url: string,
+    opts?: { method?: 'GET' | 'POST' | 'DELETE' | 'PATCH' | 'PUT'; headers?: Record<string, string> },
+  ): Promise<T> {
+    const headers = await authHeaders()
+    if (!headers) {
+      const err: any = new Error(SESSION_EXPIRED_MSG)
+      err.status = 401
+      throw err
+    }
+    try {
+      return await $fetch<T>(url, {
+        ...opts,
+        headers: { ...headers, ...(opts?.headers || {}) },
+      })
+    } catch (e: any) {
+      if (!isUnauthorizedError(e)) throw e
+      const freshHeaders = await authHeaders(true)
+      if (!freshHeaders) {
+        const err: any = new Error(SESSION_EXPIRED_MSG)
+        err.status = 401
+        throw err
+      }
+      try {
+        return await $fetch<T>(url, {
+          ...opts,
+          headers: { ...freshHeaders, ...(opts?.headers || {}) },
+        })
+      } catch (retryErr: any) {
+        if (isUnauthorizedError(retryErr)) {
+          sessionExpired.value = true
+          const err: any = new Error(SESSION_EXPIRED_MSG)
+          err.status = 401
+          throw err
+        }
+        throw retryErr
+      }
+    }
   }
 
   /**
@@ -84,6 +208,7 @@ export function useChatAI() {
   const conversationId = useState<string | null>('chat-ai-conversation-id', () => null)
   const sending = useState<boolean>('chat-ai-sending', () => false)
   const error = useState<string | null>('chat-ai-error', () => null)
+  const sessionExpired = useState<boolean>('chat-ai-session-expired', () => false)
   const meta = useState<{ provider: string; reason: string; marked_ai_generated: boolean } | null>('chat-ai-meta', () => null)
   const conversations = useState<ConversationSummary[]>('chat-ai-conversations', () => [])
   const loadingHistory = useState<boolean>('chat-ai-loading-history', () => false)
@@ -299,23 +424,21 @@ export function useChatAI() {
     let aiMsg: ChatMessage | null = null
 
     try {
+      let headers = await authHeaders()
+      if (!headers) {
+        throw new Error(SESSION_EXPIRED_MSG)
+      }
+
       if (opts.file) {
         const compressed = await compressImage(opts.file)
         // [T20 §2] MIME yang DIKIRIM = hasil sniff (bukan file.type yang
         // bisa kosong/salah) — backend memverifikasi keduanya cocok.
         mime = (await sniffImageMime(compressed)) || compressed.type || 'image/jpeg'
         const uid = await currentUserId()
-        if (!uid) throw new Error('Sesi berakhir. Silakan login ulang.')
+        if (!uid) throw new Error(SESSION_EXPIRED_MSG)
         imageUrl = await uploadImage(compressed, uid)
         liveMsg(userMsg).image_url = imageUrl
         imageBase64 = await fileToBase64(compressed)
-      }
-
-      const headers = await authHeaders()
-      if (!headers) {
-        error.value = 'Sesi berakhir. Silakan login ulang.'
-        sending.value = false
-        return
       }
 
       // Placeholder AI message untuk streaming.
@@ -339,15 +462,32 @@ export function useChatAI() {
         image_path: imageUrl,
       }
 
-      const res = await fetch(`${backendUrl()}/api/v1/ai/chat`, {
+      let res = await fetch(`${backendUrl()}/api/v1/ai/chat`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(body),
       })
 
+      if (res.status === 401) {
+        const freshHeaders = await authHeaders(true)
+        if (!freshHeaders) {
+          throw new Error(SESSION_EXPIRED_MSG)
+        }
+        headers = freshHeaders
+        res = await fetch(`${backendUrl()}/api/v1/ai/chat`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          body: JSON.stringify(body),
+        })
+      }
+
       lastRequestId = res.headers?.get?.('x-request-id') || null
 
       if (!res.ok || !res.body) {
+        if (res.status === 401) {
+          sessionExpired.value = true
+          throw new Error(SESSION_EXPIRED_MSG)
+        }
         let detail = 'AI sedang mengalami keterbatasan sementara.'
         try {
           const j = await res.json()
@@ -566,21 +706,22 @@ export function useChatAI() {
   // ============================================================
   async function fetchConversations(): Promise<ConversationSummary[]> {
     loadingHistory.value = true
+    historyError.value = null
     try {
-      const headers = await authHeaders()
-      if (!headers) return []
       const params = new URLSearchParams()
       const t = historyFilter.value
       if (t === 'chat' || t === 'analisis') params.set('type', t === 'analisis' ? 'image_analysis' : 'chat')
       if (historySearch.value.trim()) params.set('search', historySearch.value.trim())
-      const res = await $fetch<any>(`${backendUrl()}/api/v1/ai/conversations?${params}`, { headers })
+      const res = await fetchWithAuthRetry<any>(`${backendUrl()}/api/v1/ai/conversations?${params}`)
       conversations.value = res?.data ?? []
       historyError.value = null
       return conversations.value
     } catch (e: any) {
       console.error('[LangkahTani] fetchConversations error:', e?.message)
       // §11: gagal memuat riwayat ≠ riwayat kosong — tampilkan error + retry
-      historyError.value = 'Gagal memuat riwayat percakapan. Periksa koneksi lalu coba lagi.'
+      historyError.value = (sessionExpired.value || isUnauthorizedError(e))
+        ? SESSION_EXPIRED_MSG
+        : 'Gagal memuat riwayat percakapan. Periksa koneksi lalu coba lagi.'
       return []
     } finally {
       loadingHistory.value = false
@@ -594,9 +735,7 @@ export function useChatAI() {
     if (activeStreamConvId.value && activeStreamConvId.value === id) return true
     loadingHistory.value = true
     try {
-      const headers = await authHeaders()
-      if (!headers) return false
-      const res = await $fetch<any>(`${backendUrl()}/api/v1/ai/conversations/${id}?limit=200`, { headers })
+      const res = await fetchWithAuthRetry<any>(`${backendUrl()}/api/v1/ai/conversations/${id}?limit=200`)
       const data = res?.data
       if (!data) return false
       conversationId.value = data.id
@@ -620,9 +759,13 @@ export function useChatAI() {
       // §11: 404 = percakapan tidak ditemukan/dihapus — pesan spesifik,
       // error lain = gagal memuat (konekasi/server).
       const status = (e as any)?.status ?? (e as any)?.response?.status
-      error.value = status === 404
-        ? 'Percakapan tidak ditemukan atau sudah dihapus.'
-        : 'Gagal membuka percakapan. Periksa koneksi lalu coba lagi.'
+      if (sessionExpired.value || status === 401) {
+        error.value = SESSION_EXPIRED_MSG
+      } else {
+        error.value = status === 404
+          ? 'Percakapan tidak ditemukan atau sudah dihapus.'
+          : 'Gagal membuka percakapan. Periksa koneksi lalu coba lagi.'
+      }
       return false
     } finally {
       loadingHistory.value = false
@@ -638,10 +781,8 @@ export function useChatAI() {
     if (!id || !oldest || loadingOlder.value || sending.value) return false
     loadingOlder.value = true
     try {
-      const headers = await authHeaders()
-      if (!headers) return false
       const params = new URLSearchParams({ limit: '200', before: oldest })
-      const res = await $fetch<any>(`${backendUrl()}/api/v1/ai/conversations/${id}?${params}`, { headers })
+      const res = await fetchWithAuthRetry<any>(`${backendUrl()}/api/v1/ai/conversations/${id}?${params}`)
       const older = (res?.messages ?? [])
         .filter((m: any) => m.id && !messages.value.some((x) => x.id === m.id))
         .map((m: any) => ({
@@ -667,11 +808,8 @@ export function useChatAI() {
 
   async function deleteConversation(id: string): Promise<boolean> {
     try {
-      const headers = await authHeaders()
-      if (!headers) return false
-      const res = await $fetch<any>(`${backendUrl()}/api/v1/ai/conversations/${id}`, {
+      const res = await fetchWithAuthRetry<any>(`${backendUrl()}/api/v1/ai/conversations/${id}`, {
         method: 'DELETE',
-        headers,
       })
       if (res?.success) {
         conversations.value = conversations.value.filter((c) => c.id !== id)
@@ -681,6 +819,9 @@ export function useChatAI() {
       return false
     } catch (e: any) {
       console.error('[LangkahTani] deleteConversation error:', e?.message)
+      if (sessionExpired.value || isUnauthorizedError(e)) {
+        error.value = SESSION_EXPIRED_MSG
+      }
       return false
     }
   }
@@ -701,9 +842,7 @@ export function useChatAI() {
   /** Info provider + kuota harian (additive; gagal = diam saja). */
   async function fetchAIInfo() {
     try {
-      const headers = await authHeaders()
-      if (!headers) return
-      const res = await $fetch<any>(`${backendUrl()}/api/v1/ai/info`, { headers })
+      const res = await fetchWithAuthRetry<any>(`${backendUrl()}/api/v1/ai/info`)
       dailyUsed.value = res?.daily_used ?? 0
       dailyLimit.value = res?.daily_limit ?? 0
     } catch {
@@ -717,6 +856,7 @@ export function useChatAI() {
     conversationId,
     sending,
     error,
+    sessionExpired,
     meta,
     conversations,
     loadingHistory,

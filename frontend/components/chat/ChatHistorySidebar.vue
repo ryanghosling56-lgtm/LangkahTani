@@ -15,6 +15,7 @@ const props = defineProps<{
   loading: boolean
   /** §11: error memuat riwayat (tampil terpisah dari empty state). */
   error?: string | null
+  sessionExpired?: boolean
   filter: string
   search: string
   activeId: string | null
@@ -229,7 +230,15 @@ function timeLabel(iso?: string): string {
       <!-- §11: gagal memuat ≠ kosong — tampilkan error + aksi coba lagi -->
       <div v-else-if="error" class="text-center pt-8 px-4">
         <p class="text-xs text-red-500 mb-3">{{ error }}</p>
+        <NuxtLink
+          v-if="sessionExpired"
+          to="/auth?redirect=/dashboard/chat"
+          class="inline-block px-3.5 py-1.5 rounded-full bg-forest-600 text-xs font-semibold text-white hover:bg-forest-700 transition-colors"
+        >
+          Login ulang
+        </NuxtLink>
         <button
+          v-else
           type="button"
           class="px-3 py-1.5 rounded-full bg-slate-100 text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors"
           @click="emit('retry')"

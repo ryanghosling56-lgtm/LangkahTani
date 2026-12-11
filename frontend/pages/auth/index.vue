@@ -134,6 +134,9 @@ async function handleLogin() {
   await login({
     email: localEmail.value.trim(),
     password: localPassword.value,
+    // Kembalikan user ke halaman asal (mis. /dashboard/chat dari banner
+    // "Login ulang") — sebelumnya login selalu mendarat di /dashboard.
+    redirect: safeRedirectTarget(),
   })
 }
 
