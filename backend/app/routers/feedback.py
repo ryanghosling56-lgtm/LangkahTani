@@ -181,32 +181,51 @@ async def get_published_feedback() -> dict:
     Endpoint ini bisa diakses publik (tidak memerlukan autentikasi admin).
     Hanya menampilkan ulasan dengan status 'published' yang memiliki komentar valid.
     """
-    supabase = get_supabase()
-    
-    # Ambil ulasan yang sudah dipublikasi
-    result = (
-        supabase.table("app_feedback")
-        .select("id, rating, comment, created_at, user_id")
-        .eq("status", "published")
-        .order("created_at", desc=True)
-        .limit(6)
-        .execute()
-    )
-    
+    # Endpoint ini dipanggil landing page TANPA login. Bila Supabase sedang
+    # tak terjangkau (gangguan jaringan keluar / maintenance), landing page
+    # tidak boleh ikut rusak — cukup tampil tanpa ulasan. Error tetap dicatat
+    # di log server supaya gangguan tidak tersembunyi.
+    try:
+        # get_supabase() juga bisa melempar (mis. SUPABASE_URL kosong), jadi
+        # pembuatannya harus ikut di dalam try.
+        supabase = get_supabase()
+
+        # Ambil ulasan yang sudah dipublikasi
+        result = (
+            supabase.table("app_feedback")
+            .select("id, rating, comment, created_at, user_id")
+            .eq("status", "published")
+            .order("created_at", desc=True)
+            .limit(6)
+            .execute()
+        )
+    except Exception as e:  # noqa: BLE001 — degradasi anggun, bukan 500
+        print(f"[Feedback] published: gagal memuat ulasan: {type(e).__name__}: {e}")
+        return {"success": True, "data": []}
+
     rows = result.data or []
     
     # Ambil nama tampil dari user_profiles
     feedbacks = []
     for row in rows:
-        # Ambil data user untuk nama tampil
-        user_res = (
-            supabase.table("user_profiles")
-            .select("full_name")
-            .eq("user_id", row.get("user_id"))
-            .maybe_single()
-            .execute()
-        )
-        up = user_res.data or {}
+        # Ambil data user untuk nama tampil. Kegagalan satu baris tidak boleh
+        # menjatuhkan seluruh daftar — cukup tampil sebagai "Anonim".
+        try:
+            user_res = (
+                supabase.table("user_profiles")
+                .select("full_name")
+                .eq("user_id", row.get("user_id"))
+                .maybe_single()
+                .execute()
+            )
+        except Exception as e:  # noqa: BLE001 — nama gagal = "Anonim"
+            print(f"[Feedback] published: profil gagal dimuat: {type(e).__name__}: {e}")
+            user_res = None
+
+        # maybe_single() mengembalikan None (bukan objek ber-.data) bila baris
+        # tidak ada — mis. profil user sudah dihapus tapi feedback tertinggal.
+        # Tanpa guard ini -> AttributeError -> endpoint 500.
+        up = (user_res.data if user_res else None) or {}
         display_name = up.get("full_name") or "Anonim"
         
         feedbacks.append({
