@@ -97,10 +97,28 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
 
-      # Kunci enkripsi kredensial AI yang disimpan admin di DB.
-      # Bila kosong, diturunkan dari SUPABASE_SERVICE_ROLE_KEY.
-      - key: AI_CREDENTIAL_SECRET
-        sync: false
+      # --------------------------------------------------------
+      # AI_CREDENTIAL_SECRET — SENGAJA TIDAK DIDAFTARKAN DI SINI.
+      #
+      # Kunci Fernet untuk mendekripsi API key AI yang tersimpan di
+      # kolom `api_key_encrypted` diturunkan dari:
+      #   AI_CREDENTIAL_SECRET  -> bila diisi
+      #   SUPABASE_SERVICE_ROLE_KEY -> bila tidak (lihat
+      #   services/ai/credentials.py:129-131)
+      #
+      # Di backend lama variabel ini TIDAK di-set, jadi kunci efektifnya
+      # = SUPABASE_SERVICE_ROLE_KEY. Selama nilai service-role key yang
+      # Anda isi di Render SAMA PERSIS dengan yang lama, semua ciphertext
+      # di database tetap bisa didekripsi.
+      #
+      # JANGAN mengisi AI_CREDENTIAL_SECRET dengan nilai acak baru:
+      # kunci turunannya berubah dan SEMUA API key AI yang disimpan admin
+      # lewat dashboard menjadi tidak terbaca (decrypt gagal) — Anda harus
+      # memasukkan ulang semuanya.
+      #
+      # Bila host lama ternyata MEMANG memakai AI_CREDENTIAL_SECRET,
+      # salin nilai itu apa adanya ke dashboard Render (Environment).
+      # --------------------------------------------------------
 
       # --------------------------------------------------------
       # Provider AI
