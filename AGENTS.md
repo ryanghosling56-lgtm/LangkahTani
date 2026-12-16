@@ -38,7 +38,7 @@ variable** (termasuk semua secret) hanya ada di dashboard Render. Artinya:
 
 - Branch **tidak** memicu deploy ke environment tertentu secara otomatis, kecuali
   Cloudflare Pages yang memang dikonfigurasi production branch = `main` dan Render
-  yang di-set `autoDeployTrigger: commit`.
+  yang Auto-Deploy-nya aktif untuk branch `main`.
 - **Tidak ada job deploy di CI.** `.github/workflows/security.yml` hanya validasi.
 - Setiap klaim tentang deployment harus diverifikasi ke dashboard/host, bukan disimpulkan
   dari nama branch.
@@ -219,8 +219,9 @@ Jika tidak dijalankan, tulis eksplisit "tidak dijalankan".
 ## 7. Deployment Backend (Render Free — otomatis dari `main`)
 
 Backend berjalan sebagai Render Web Service (`langkahtani-api`, plan `free`,
-region `singapore`, rootDir `backend`). Render **auto-deploy** setiap push ke `main`
-(`autoDeployTrigger: commit`), jadi **merge ke `main` = rilis backend** — pastikan
+region `singapore`, rootDir `backend`). Render default-nya **auto-deploy** setiap push
+ke `main` (`Auto-Deploy: On Commit` di dashboard) — verifikasi status ini di dashboard
+karena service dibuat manual. Bila aktif, **merge ke `main` = rilis backend**; pastikan
 semua required check hijau sebelum merge.
 
 ### 7.1 Prasyarat sebelum merge ke `main`
