@@ -2,7 +2,7 @@
 
 > **Status:** BERLAKU PERMANEN untuk seluruh pekerjaan berikutnya.
 > **Cakupan:** fitur baru, bugfix, security remediation, maintenance, dependency update, dan deployment.
-> **Terakhir diperbarui:** 10 Desember 2026 — diselaraskan dengan `main` @ `5b2aa2c`.
+> **Terakhir diperbarui:** 16 Desember 2026 — migrasi backend ke Render Free.
 
 Dokumen ini adalah **instruksi utama** untuk setiap agent yang bekerja pada repository
 LangkahTani. Jika ada instruksi lain (README, docs/*, komentar kode, pesan task) yang
@@ -22,22 +22,24 @@ lebih baru dan lebih spesifik, yang harus dilaporkan sebagai konflik (lihat §13
 | Tag baseline | `baseline/pre-security-remediation` (→ `1346529`) |
 | Frontend produksi | `https://langkahtani.web.id` (Cloudflare Pages, **production branch = `main`**) |
 | Fallback frontend | `https://langkahtani.pages.dev` |
-| Backend produksi | `https://langkahtani-api.sgp.dom.my.id` (DOM Cloud, **deploy manual**) |
+| Backend produksi | `https://langkahtani-api.onrender.com` (Render Free, region `singapore`) |
 | Database | Supabase project `vsrjrrakzjfzftxwarfq` |
 | Migrasi | `supabase/migrations/001`–`057` (57 file), tracker `schema_migrations` (migrasi `026`) |
-| Python runtime | `3.13.5` (`backend/runtime.txt`); CI memakai `3.13` |
+| Python runtime | `3.13.5` (`backend/runtime.txt`); CI memakai `3.13`; Render dipin lewat env `PYTHON_VERSION` |
 | Node runtime | CI memakai `22`; **tidak ada `.nvmrc`/`engines`** (lihat §12) |
 | Workflow CI | `.github/workflows/security.yml` — **satu-satunya workflow** |
-| Config hosting di repo | **TIDAK ADA** (`wrangler.toml`, `domcloud.yaml`, `_redirects`, `Dockerfile` tidak ada) |
+| Config hosting di repo | `render.yaml` (blueprint backend Render). Frontend tetap di dashboard — tidak ada `wrangler.toml`, `_redirects`, `Dockerfile` |
 
-### 1.1 Konsekuensi penting dari "config hosting tidak ada di repo"
+### 1.1 Konsekuensi penting dari letak config hosting
 
-Konfigurasi Cloudflare Pages dan DOM Cloud berada **di dashboard**, bukan di Git.
-Artinya:
+Konfigurasi **Cloudflare Pages** (frontend) berada **di dashboard**, bukan di Git.
+Konfigurasi **Render** (backend) ada di `render.yaml`, tetapi **nilai environment
+variable** (termasuk semua secret) hanya ada di dashboard Render. Artinya:
 
 - Branch **tidak** memicu deploy ke environment tertentu secara otomatis, kecuali
-  Cloudflare Pages yang memang dikonfigurasi production branch = `main`.
-- **Tidak ada job deploy di CI.** Merge ke `main` tidak men-deploy backend.
+  Cloudflare Pages yang memang dikonfigurasi production branch = `main` dan Render
+  yang Auto-Deploy-nya aktif untuk branch `main`.
+- **Tidak ada job deploy di CI.** `.github/workflows/security.yml` hanya validasi.
 - Setiap klaim tentang deployment harus diverifikasi ke dashboard/host, bukan disimpulkan
   dari nama branch.
 
@@ -214,43 +216,68 @@ Jika tidak dijalankan, tulis eksplisit "tidak dijalankan".
 
 ---
 
-## 7. Deployment Backend (DOM Cloud — manual)
+## 7. Deployment Backend (Render Free — otomatis dari `main`)
 
-Backend **tidak** ter-deploy otomatis. Deploy dilakukan manual setelah `main` tervalidasi.
+Backend berjalan sebagai Render Web Service (`langkahtani-api`, plan `free`,
+region `singapore`, rootDir `backend`). Render default-nya **auto-deploy** setiap push
+ke `main` (`Auto-Deploy: On Commit` di dashboard) — verifikasi status ini di dashboard
+karena service dibuat manual. Bila aktif, **merge ke `main` = rilis backend**; pastikan
+semua required check hijau sebelum merge.
 
-### 7.1 Prasyarat sebelum deploy manual
+### 7.1 Prasyarat sebelum merge ke `main`
 
-1. Perubahan sudah ada di `main` (bukan di branch fitur).
-2. CI untuk commit tersebut **hijau**.
-3. Frontend/backend compatibility diperiksa (kontrak API, nama field, status code).
-4. Perubahan migrasi DB **sudah** diterapkan lebih dulu bila kode bergantung padanya
+1. Perubahan sudah di branch fitur dan lolos CI.
+2. Frontend/backend compatibility diperiksa (kontrak API, nama field, status code).
+3. Perubahan migrasi DB **sudah** diterapkan lebih dulu bila kode bergantung padanya
    (lihat §8).
+4. Build lokal lolos: `pip install -r backend/requirements.txt` dan app bisa boot.
 
-### 7.2 Bahaya operasional yang wajib diingat
+### 7.2 Batasan Render Free yang wajib diingat
 
-Deploy script DOM Cloud menggunakan `type: clone` + `shallow: true` + `rm -rf *`.
-**Ini menghapus `.venv` dan `.env` di server.** Sebelum menjalankan deploy script:
-
-- Pastikan isi `~/public_html/backend/.env` dicatat/di-backup (jangan dicetak ke log).
-- Siapkan langkah pemulihan `.venv` (Python engine `3.13.5`; Python 3.15+ gagal build
-  `pydantic-core`).
-- Jika tidak yakin, **deploy selektif** (rsync/scp folder `backend/app/`) daripada
-  menjalankan deploy penuh.
+- **Spin-down setelah 15 menit tanpa traffic.** Request berikutnya memicu cold start
+  (~1 menit) dan browser melihat halaman loading Render (HTTP 503 dengan
+  `Retry-After: 5`). `/health` yang membalas 200 **belum** bukti app siap — selalu cek
+  `Content-Type: application/json`.
+- **750 instance hours/bulan per workspace.** Service yang menyala 24/7 memakai
+  ~720–744 jam; jika kuota habis, Render menangguhkan semua Free service sampai awal
+  bulan berikutnya.
+- **Filesystem ephemeral.** File yang ditulis ke disk hilang saat redeploy, restart,
+  atau spin-down. Semua data persisten harus di Supabase.
+- **SMTP diblokir** (port 25/465/587). Email harus lewat API HTTPS (Resend).
+- **Tidak ada SSH/shell** ke instance.
+- **Service-initiated traffic threshold**: Render dapat menangguhkan Free service yang
+  memicu volume traffic keluar sangat tinggi (akses DB eksternal, API eksternal).
+- **Python wajib `3.13.5`** lewat env `PYTHON_VERSION` (default Render 3.14.x tidak
+  punya wheel `pydantic-core==2.23.2`).
 
 ### 7.3 Environment produksi backend (jangan diubah tanpa alasan kuat)
 
-- `RATE_TRUST_PROXY_HEADERS=true`
-- `RATE_TRUSTED_PROXIES=127.0.0.1,::1`
+- `PYTHON_VERSION=3.13.5` (wajib; build gagal di 3.14)
+- `FORWARDED_ALLOW_IPS=*` — Render meneruskan request lewat load balancer; tanpa ini
+  semua pengguna berbagi satu kuota rate limit per-IP.
+- `RATE_TRUST_PROXY_HEADERS=false` — app tidak mem-parse XFF sendiri (uvicorn sudah
+  menulis IP asli ke `scope["client"]`).
 - `RATE_LIMIT_ENABLED=true`
+- `DEBUG=false`, `LOG_FORMAT=json`, `LOG_LEVEL=INFO`
+- **`AI_CREDENTIAL_SECRET` SENGAJA TIDAK DI-SET.** Kunci Fernet diturunkan dari
+  `AI_CREDENTIAL_SECRET or SUPABASE_SERVICE_ROLE_KEY` (`services/ai/credentials.py`);
+  mengisi nilai acak baru membuat semua API key AI yang tersimpan admin tidak bisa
+  didekripsi.
+- **`SUPABASE_SERVICE_ROLE_KEY` harus byte-identik** dengan nilai lama (dasar turunan
+  kunci Fernet di atas).
+- `SUPABASE_URL` harus persis `https://vsrjrrakzjfzftxwarfq.supabase.co` (40 karakter,
+  tanpa spasi/kutip). Nilai salah hostname → `ConnectError: Name or service not known`
+  → Supabase mati **dan** `auth_verify` gagal → semua endpoint ber-token 401.
 - `.env` **tidak pernah** masuk Git (sudah di-ignore di root, `backend/`, `frontend/`).
 
 ### 7.4 Verifikasi setelah deploy
 
 ```bash
-curl https://langkahtani-api.sgp.dom.my.id/health
-# harapan: {"status":"healthy","version":"0.1.0"}
+curl https://langkahtani-api.onrender.com/health
+# harapan: {"status":"healthy","version":"0.1.0"} + Content-Type: application/json
 
-curl https://langkahtani-api.sgp.dom.my.id/openapi.json   # cek route yang diharapkan ada
+curl https://langkahtani-api.onrender.com/openapi.json   # cek route yang diharapkan ada
+curl https://langkahtani-api.onrender.com/api/v1/feedback/published   # harapan: 200
 ```
 
 Lalu uji alur kritis end-to-end (auth, CRUD, upload storage, chat SSE) — bukan hanya `/health`.
@@ -411,7 +438,7 @@ dari nol sesuatu yang sudah ada.
 |---|---|
 | Kode di `main` bermasalah | `git revert <sha>` di branch baru → PR → merge. **Bukan** reset/force-push. |
 | Frontend produksi rusak | Cloudflare Pages → Deployments → pilih deployment sehat → **Rollback** |
-| Backend produksi rusak | Checkout tag sehat, deploy selektif/manual. **Backup `.env` dan `.venv` dulu.** |
+| Backend produksi rusak | Render Dashboard → service `langkahtani-api` → **Rollbacks** (hanya 2 deploy terakhir) atau `git revert <sha>` lewat PR. Jangan ubah env var kecuali perlu. |
 | Migrasi bermasalah | Forward-only: buat migrasi perbaikan baru (`058+`). Jangan `DROP`. |
 | Tag rilis salah | Buat tag baru; jangan pindahkan tag yang sudah di-push. |
 
@@ -436,10 +463,12 @@ dari nol sesuatu yang sudah ada.
 
 Item berikut **belum** terselesaikan dan harus dilaporkan bila relevan dengan task:
 
-1. **`GET /api/v1/feedback/published` mengembalikan 500** di backend produksi
-   (pre-existing, memengaruhi testimoni landing page).
-2. **Cloudflare Pages `BACKEND_URL`** masih menunjuk host lama/Railway saat audit terakhir —
-   memerlukan verifikasi ulang di dashboard dan redeploy.
+1. **`GET /api/v1/feedback/published` mengembalikan 500** bila Supabase gagal
+   (pre-existing, memengaruhi testimoni landing page). Di backend Render saat ini
+   endpoint membalas 200; perbaikan degradasi anggun ada di branch
+   `fix/feedback-published-degradation` (belum di-merge).
+2. **Cloudflare Pages `BACKEND_URL`** sudah terverifikasi menunjuk
+   `https://langkahtani-api.onrender.com` (CSP produksi & bundle memuat host ini).
 3. **Status migrasi `057` di Supabase produksi belum terverifikasi** (RLS menutup
    `schema_migrations` dari anon). Jalankan `check_migrations.py` dengan service role.
 4. **`www.langkahtani.web.id`** belum terverifikasi (NXDOMAIN saat audit terakhir).
@@ -449,6 +478,11 @@ Item berikut **belum** terselesaikan dan harus dilaporkan bila relevan dengan ta
 8. **Tidak ada pemisahan environment Supabase** dev vs produksi.
 9. **CSP masih Report-Only**, belum enforcing.
 10. **Tidak ada `CODEOWNERS` / PR template** di repository.
+11. **Render Free cold start** — service tidur setelah 15 menit idle (~1 menit bangun).
+    Belum ada mekanisme keep-alive; pertimbangkan cron ping eksternal bila perlu.
+12. **supabase-py 2.9.0 menolak key format baru (`sb_publishable_…`/`sb_secret_…`)** —
+    backend masih memakai legacy key (`eyJ…`, pensiun awal 2027). Perlu PR terpisah
+    untuk upgrade supabase-py ≥ 2.18.1 sebelum migrasi key.
 
 ---
 
@@ -458,8 +492,8 @@ Item berikut **belum** terselesaikan dan harus dilaporkan bila relevan dengan ta
 selalu dilindungi PR + 5 required check. Semua pekerjaan dimulai dari branch
 `feat/*`, `fix/*`, atau `chore/*` yang dibuat dari `main` terbaru, divalidasi lokal,
 di-push, lalu masuk lewat PR dengan diff yang diperiksa. Frontend ter-deploy otomatis ke
-Cloudflare Pages saat merge ke `main`; backend di-deploy **manual** ke DOM Cloud hanya
-setelah `main` tervalidasi. Database hanya berubah lewat migrasi append-only yang idempotent
+Cloudflare Pages saat merge ke `main`; backend ter-deploy otomatis ke Render Free saat
+merge ke `main`. Database hanya berubah lewat migrasi append-only yang idempotent
 dan tercatat di `schema_migrations`, dengan RLS dan ownership tetap ditegakkan. Jangan
 pernah bypass CI, force-push, reset hard, menghapus fitur tanpa analisis, menduplikasi API
 atau tabel, atau mengubah produksi tanpa validasi.
