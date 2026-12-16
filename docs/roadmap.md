@@ -1,6 +1,6 @@
 # Roadmap
 
-> Terakhir diperbarui: 10 Desember 2026
+> Terakhir diperbarui: 16 Desember 2026
 
 ## Status saat ini
 
@@ -32,6 +32,7 @@ test lokal.
 | Growth log & analisis fase | `052`, `053` |
 | Feedback & rating (Tahap 27) | `054`, `055` |
 | Keamanan T21–T25 | rate limit, verifikasi JWT, header keamanan, CSP report-only, CI `pip-audit` |
+| Migrasi backend ke Render Free | `render.yaml` + env Render; backend `https://langkahtani-api.onrender.com`; DOM Cloud & workflow `domcloud.yml` dihapus |
 
 ## Sedang berjalan
 
@@ -50,8 +51,8 @@ test lokal.
 | Prioritas | Item | Alasan |
 |---|---|---|
 | P0 | Rotasi 2 API key Gemini yang pernah tertulis di skrip lokal | Key pernah ada plaintext di disk; rotasi hanya bisa dilakukan pemilik akun |
-| P1 | Perbaiki `GET /api/v1/feedback/published` (500 di produksi) | Testimoni landing page gagal dimuat |
-| P1 | Set `BACKEND_URL`/`SITE_URL` di Cloudflare Pages lalu redeploy | Frontend produksi masih membake host backend lama |
+| P1 | Perbaiki `GET /api/v1/feedback/published` (500 di produksi) | Sudah 200 di Render; fix degradasi anggun menunggu merge branch `fix/feedback-published-degradation` |
+| P1 | Set `BACKEND_URL`/`SITE_URL` di Cloudflare Pages lalu redeploy | Terverifikasi: CSP & bundle produksi memakai `langkahtani-api.onrender.com` |
 | P1 | Verifikasi migrasi `057` sudah diterapkan di Supabase produksi | File ada di Git ≠ sudah diterapkan; jalankan `check_migrations.py` |
 | P1 | Perbaiki rantai `knowledge_id` tugas `learn_article` | Tautan "Buka Artikel" tidak muncul karena ID tidak diteruskan roadmap → `daily_tasks` |
 | P2 | Uji CSP enforcement (hash/nonce untuk inline Nuxt) | Saat ini Report-Only; perlu data laporan stabil dulu |
@@ -71,10 +72,12 @@ test lokal.
 - **Frontend:** Cloudflare Pages, production branch `main`, domain
   `https://langkahtani.web.id` (fallback `https://langkahtani.pages.dev`).
   Merge ke `main` langsung men-deploy produksi.
-- **Backend:** DOM Cloud, `https://langkahtani-api.sgp.dom.my.id`, **deploy manual**
-  setelah `main` tervalidasi.
-- **Konfigurasi hosting tidak ada di repo** (tidak ada `wrangler.toml`,
-  `domcloud.yaml`, `_redirects`, atau `Dockerfile`). Pengaturan berada di dashboard
-  masing-masing platform dan **tidak** dapat diverifikasi dari Git.
+- **Backend:** Render Free (`langkahtani-api`, region `singapore`),
+  `https://langkahtani-api.onrender.com`, auto-deploy dari `main`. Blueprint ada di
+  `render.yaml`; nilai secret hanya di dashboard Render. Free instance tidur setelah
+  15 menit idle (cold start ~1 menit) dan dibatasi 750 instance hours/bulan.
+- **Konfigurasi frontend tidak ada di repo** (tidak ada `wrangler.toml`,
+  `_redirects`, atau `Dockerfile`). Pengaturan Cloudflare Pages berada di dashboard dan
+  **tidak** dapat diverifikasi dari Git.
 - **Tidak ada job deploy di CI.** `.github/workflows/security.yml` hanya berisi
   validasi (SAST, dependency audit, type check, secret scan, compile smoke).

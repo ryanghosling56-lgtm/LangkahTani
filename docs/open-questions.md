@@ -1,6 +1,6 @@
 # Open Questions
 
-> Terakhir diperbarui: 10 Desember 2026
+> Terakhir diperbarui: 16 Desember 2026
 
 Pertanyaan yang **memblokir atau membatasi** pekerjaan berikutnya. Setiap item
 butuh keputusan/tindakan pemilik proyek, bukan sekadar perubahan kode.
@@ -78,7 +78,7 @@ untuk inline script Nuxt dan mengubah header menjadi enforcing.
 
 **Dibutuhkan:** keputusan mengaktifkan HSTS beserta `includeSubDomains`/`preload`
 atau tidak, setelah memastikan seluruh subdomain (termasuk
-`www.langkahtani.web.id` dan backend DOM Cloud) benar-benar melayani HTTPS.
+`www.langkahtani.web.id` dan backend Render) benar-benar melayani HTTPS.
 
 **Risiko:** mengaktifkan `preload` sebelum semua subdomain siap dapat mengunci
 origin ke HTTPS secara permanen di browser pengguna.
@@ -110,7 +110,7 @@ tidak mengumpulkannya), dan empat skrip AI test tidak dilacak Git.
 
 **Konteks:** konfigurasi hanya berupa satu set `.env`; belum ada bukti pemisahan
 project dev dan produksi. Deployment produksi (frontend Cloudflare Pages, backend
-DOM Cloud) **sudah berjalan** dan memakai project Supabase yang sama
+Render Free) **sudah berjalan** dan memakai project Supabase yang sama
 (`vsrjrrakzjfzftxwarfq`), sehingga preview deployment berbagi data produksi.
 
 **Dibutuhkan:** keputusan jumlah project Supabase dan alur migrasi ke produksi
